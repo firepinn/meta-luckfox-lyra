@@ -3,6 +3,12 @@
 [Match]
 Name=usb0
 
+# A service port, never the uplink: without a host on the cable it stays
+# "configuring", and systemd-networkd-wait-online would hold boot (and every
+# unit after network-online.target) for its full 2 min timeout.
+[Link]
+RequiredForOnline=no
+
 [Network]
 Address=192.168.7.1/24
 DHCPServer=yes
