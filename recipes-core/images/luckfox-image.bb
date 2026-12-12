@@ -18,12 +18,17 @@ LUCKFOX_HAS_M0 ??= "1"
 LUCKFOX_MACHINE_PKGS ??= ""
 LUCKFOX_MACHINE_PKGS:luckfox-lyra-plc = "packagegroup-luckfox-lyra-plc"
 
-COMPATIBLE_MACHINE = "^(luckfox-lyra-pi-a|luckfox-lyra-pi-b|luckfox-lyra-plc)$"
+# The Wi-Fi/Bluetooth stack and the modules that bring the radio up; boards
+# with another radio (or none yet) override these in their machine config.
+LUCKFOX_WIRELESS_PKGS ??= "packagegroup-luckfox-lyra-pi-wireless"
+LUCKFOX_WIFI_MODULES ??= "aic_load_fw aic8800_fdrv"
+
+COMPATIBLE_MACHINE = "^(luckfox-lyra-pi-a|luckfox-lyra-pi-b|luckfox-lyra-plc|luckfox-aura)$"
 
 IMAGE_INSTALL = " \
     packagegroup-core-boot \
     packagegroup-luckfox-lyra-pi \
-    packagegroup-luckfox-lyra-pi-wireless \
+    ${LUCKFOX_WIRELESS_PKGS} \
     ${@'packagegroup-luckfox-lyra-pi-m0' if d.getVar('LUCKFOX_HAS_M0') == '1' else ''} \
     ${LUCKFOX_MACHINE_PKGS} \
     kernel-modules \
@@ -163,13 +168,13 @@ LUCKFOX_WIFI_PSK ?= ""
 LUCKFOX_WIFI_COUNTRY ?= "00"
 
 configure_wireless() {
-    install -d ${IMAGE_ROOTFS}${sysconfdir}/modules-load.d
-    cat > ${IMAGE_ROOTFS}${sysconfdir}/modules-load.d/aic8800.conf <<'EOFMOD'
-# AIC8800DC WiFi (USB). aic_load_fw uploads firmware; aic8800_fdrv claims the
-# device and exposes wlan0. Bluetooth comes from the in-kernel btusb driver.
-aic_load_fw
-aic8800_fdrv
-EOFMOD
+    # AIC8800DC WiFi (USB) on the Lyra boards: aic_load_fw uploads firmware,
+    # aic8800_fdrv claims the device and exposes wlan0; Bluetooth comes from
+    # the in-kernel btusb driver.
+    if [ -n "${LUCKFOX_WIFI_MODULES}" ]; then
+        install -d ${IMAGE_ROOTFS}${sysconfdir}/modules-load.d
+        printf '%s\n' ${LUCKFOX_WIFI_MODULES} > ${IMAGE_ROOTFS}${sysconfdir}/modules-load.d/luckfox-wifi.conf
+    fi
 
     # DHCP on wlan0, at a higher metric than wired so Ethernet wins when both
     # are up.
