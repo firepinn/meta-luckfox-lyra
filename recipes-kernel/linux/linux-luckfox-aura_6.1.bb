@@ -25,6 +25,7 @@ SRC_URI = " \
     file://aura/rv1126b-luckfox-aura-dsi.dtsi \
     file://aura/rv1126b-luckfox-aura-hdmiin.dtsi \
     file://aura/rv1126b-luckfox-aura-cam-ov5647.dtsi \
+    file://aura/rv1126b-luckfox-aura-uart4.dtsi \
     file://aura/0001-arm64-dts-rockchip-rv1126b-raise-sdmmc1-drive-strength.patch \
     file://aura/0002-usb-typec-husb311-drive-an-optional-sw-gpio.patch \
     file://aura/0003-media-i2c-ov5647-work-with-the-Rockchip-camera-pipeline.patch \

@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * UART4 on the 40-pin header: pin 8 TX, pin 10 RX (UART4 M1, GPIO5_A2 and
+ * GPIO5_A3), 3.3 V, no flow control. Appears as /dev/ttyS4.
+ */
+
+&uart4 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart4m1_xfer_pins>;
+	status = "okay";
+};

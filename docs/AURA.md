@@ -74,6 +74,7 @@ runs at 1500000 baud.
 | Wi-Fi (VS6621S80 on SDIO) | Works, with the SDK driver above |
 | Camera: OV5647 module on CSI0 through the ISP | Works, see below |
 | Hardware H.264/H.265 encoder | Works: 1296x972 H.264 at about 125 fps |
+| UART4 on header pins 8 (TX) and 10 (RX) | Enabled as `/dev/ttyS4` |
 | Gigabit Ethernet | Not working yet: the kernel logs `cannot get clock clk_mac_speed`; links come up but pass no traffic |
 | Display (DSI), HDMI-in, NPU | Not tested |
 
