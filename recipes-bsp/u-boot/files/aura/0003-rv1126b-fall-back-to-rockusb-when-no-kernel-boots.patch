@@ -1,0 +1,33 @@
+From 32cf72f985b800be14ca076b22793d05d95e3895 Mon Sep 17 00:00:00 2001
+From: firepinn <4785534+firepinn@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 18:29:54 +0100
+Subject: [PATCH 3/4] rv1126b: fall back to rockusb when no kernel boots
+
+When boot_fit and boot_android both fail, U-Boot reaches the end of
+bootcmd and sits at its prompt, on a console most boards have no cable
+on. Try rockusb on the boot device last instead: the board then shows
+up as "Loader" on the OTG port and can be reflashed with rkdeveloptool
+without the BOOT button.
+
+Upstream-Status: Inappropriate [board policy for the Luckfox Aura]
+---
+ include/configs/rv1126b_common.h | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/include/configs/rv1126b_common.h b/include/configs/rv1126b_common.h
+index f4bb318d..972e91d5 100644
+--- a/include/configs/rv1126b_common.h
++++ b/include/configs/rv1126b_common.h
+@@ -109,7 +109,8 @@
+ #else
+ #define RKIMG_BOOTCOMMAND		\
+ 	"boot_fit;"			\
+-	"boot_android ${devtype} ${devnum};"
++	"boot_android ${devtype} ${devnum};"	\
++	"rockusb 0 ${devtype} ${devnum};"
+ #endif
+ #endif /* !CONFIG_SPL_BUILD */
+ 
+-- 
+2.56.1
+

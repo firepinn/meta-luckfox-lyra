@@ -13,6 +13,8 @@
 #   idblock.img -- rkbin DDR init + U-Boot SPL, raw at 32 KiB
 #   uboot.img   -- FIT of U-Boot + TF-A (bl31) + OP-TEE (bl32) for SPL
 #   loader.bin  -- maskrom download loader for rkdeveloptool/upgrade_tool
+# Patch 0004 strips make.sh down to that packing; 0003 makes a failed boot
+# end in rockusb, so the board can be reflashed without the BOOT button.
 
 require recipes-bsp/u-boot/u-boot.inc
 require recipes-bsp/u-boot/u-boot-common.inc
@@ -31,6 +33,8 @@ SRC_URI = " \
     git://github.com/rockchip-linux/rkbin.git;protocol=https;branch=master;name=rkbin;destsuffix=rkbin \
     file://aura/0001-kbuild-use-fmacro-prefix-map-to-make-__FILE__-a-rela.patch \
     file://aura/0002-Revert-Makefile-enable-Werror-option.patch \
+    file://aura/0003-rv1126b-fall-back-to-rockusb-when-no-kernel-boots.patch \
+    file://aura/0004-make.sh-only-pack-images-for-an-out-of-tree-build-sy.patch \
 "
 SRCREV = "148e45c531d1c923ac3dda50c5d608beadab5b85"
 # The rkbin commit the Luckfox Aura SDK (202611) pins.
@@ -57,20 +61,7 @@ do_configure:prepend() {
         sed -i -e '1s|^#!.*python[23]*|#!/usr/bin/env ${PYTHON_PN}|' $s
     done
 
-    # make.sh: keep only the packing; OE builds U-Boot itself.
-    sed -i -e '/^select_tool/d' -e '/^clean/d' -e '/^\t*make/d' \
-        -e '/which python2/{n;n;s/exit 1/true/}' ${S}/make.sh
-    sed -i "s/PLAT=.*/PLAT=${RK_SOC_FAMILY}/" ${S}/make.sh
-
     [ ! -e "${S}/.config" ] || make -C ${S} mrproper
-
-    # If the kernel cannot be booted, fall back to rockusb instead of hanging:
-    # the board then shows up as "Loader" on the OTG port and can be reflashed
-    # without the BOOT button.
-    grep -q 'rockusb 0' ${S}/include/configs/rv1126b_common.h || \
-        sed -i 's|^\(\t"boot_android ${devtype} ${devnum};"\)$|\1 "rockusb 0 ${devtype} ${devnum};"|' \
-            ${S}/include/configs/rv1126b_common.h
-    grep -q 'rockusb 0' ${S}/include/configs/rv1126b_common.h || bbfatal "could not add the rockusb fallback"
 }
 
 do_compile:append() {

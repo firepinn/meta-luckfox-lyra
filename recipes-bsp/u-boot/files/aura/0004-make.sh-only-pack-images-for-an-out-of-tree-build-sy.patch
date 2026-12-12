@@ -1,0 +1,90 @@
+From bac73d584e46099bb63ae543bf88e5a99fa9b3e9 Mon Sep 17 00:00:00 2001
+From: firepinn <4785534+firepinn@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 18:30:14 +0100
+Subject: [PATCH 4/4] make.sh: only pack images, for an out-of-tree build
+ system
+
+Yocto configures and compiles U-Boot itself (u-boot.inc, out of tree),
+then runs make.sh in the build directory just to pack idblock.img,
+uboot.img and the download loader. Strip what make.sh would otherwise
+redo or get wrong there:
+
+- the defconfig, envtools and final "make all" calls, the toolchain
+  selection and clean_files: the build is already configured and done;
+- the python2 check: the FIT packing runs with python3;
+- PLAT from include/autoconf.mk.dep: out of tree, that file names the
+  config header by its absolute source path, so the third path field
+  is not the chip; this tree only builds the rv1126b.
+
+The same edits as Rockchip's own Yocto layer applies with sed
+(JeffyCN/meta-rockchip, u-boot-rockchip.bb, MIT).
+
+Upstream-Status: Inappropriate [Yocto integration of the vendor make.sh]
+---
+ make.sh | 13 +------------
+ 1 file changed, 1 insertion(+), 12 deletions(-)
+
+diff --git a/make.sh b/make.sh
+index de02200d..81a853b8 100755
+--- a/make.sh
++++ b/make.sh
+@@ -248,12 +248,10 @@ function process_args()
+ 						BASE0_DEFCONFIG=`filt_val "CONFIG_BASE_DEFCONFIG" configs/${BASE1_DEFCONFIG}`
+ 						MAKE_CMD="make ${BASE0_DEFCONFIG} ${BASE1_DEFCONFIG} ${ARG_BOARD}.config -j${JOB}"
+ 						echo "## ${MAKE_CMD}"
+-						make ${BASE0_DEFCONFIG} ${BASE1_DEFCONFIG} ${ARG_BOARD}.config ${OPTION}
+ 						rm -f ${CC_FILE}
+ 					else
+ 						MAKE_CMD="make ${ARG_BOARD}_defconfig -j${JOB}"
+ 						echo "## ${MAKE_CMD}"
+-						make ${ARG_BOARD}_defconfig ${OPTION}
+ 						rm -f ${CC_FILE}
+ 					fi
+ 				fi
+@@ -457,7 +455,6 @@ function sub_commands()
+ 			exit 0
+ 			;;
+ 		env)
+-			make CROSS_COMPILE=${TOOLCHAIN} envtools
+ 			exit 0
+ 			;;
+ 		--idblock)
+@@ -517,7 +514,7 @@ function pack_idblock()
+ 
+ 	# chip
+ 	COMMON_H=`grep "_common.h:" include/autoconf.mk.dep | awk -F "/" '{ printf $3 }'`
+-	PLAT=${COMMON_H%_*}
++	PLAT=rv1126b
+ 
+ 	# file
+ 	SPL_BIN=${RKBIN}/`filt_val "FlashBoot" ${INI}`
+@@ -754,11 +751,6 @@ function pack_fit_image()
+ 	if ! which dtc >/dev/null 2>&1 ; then
+ 		echo "ERROR: No 'dtc', please: apt-get install device-tree-compiler"
+ 		exit 1
+-	elif [ "${ARM64_TRUSTZONE}" == "y" ]; then
+-		if ! which python2 >/dev/null 2>&1 ; then
+-			echo "ERROR: No python2"
+-			exit 1
+-		fi
+ 	fi
+ 
+ 	# If we don't plan to have uboot in uboot.img in case of: SPL => Trust => Kernel, creating empty files.
+@@ -815,14 +807,11 @@ function finish()
+ 
+ process_args $*
+ prepare
+-select_toolchain
+ select_chip_info
+ fixup_platform_configure
+ select_ini_file
+ handle_args_late
+ sub_commands
+-clean_files
+-make PYTHON=python2 ${ARG_SPL_FWVER} ${ARG_FWVER} CROSS_COMPILE=${TOOLCHAIN} all --jobs=${JOB}
+ pack_images
+ finish
+ echo ${TOOLCHAIN}
+-- 
+2.56.1
+
