@@ -1,0 +1,48 @@
+From: Luckfox <eng33@luckfox.com>
+Subject: [PATCH] arm64: dts: rockchip: rv1126b: raise sdmmc1 drive strength
+
+The Aura's SDIO Wi-Fi (sdmmc1) needs drive level 5 (75 ohm) on the bus pins.
+
+Taken from the Luckfox Aura SDK (202611, kernel c67d457), where it is part of
+Luckfox's squashed board commit on top of rockchip-linux/kernel develop-6.1.
+
+Upstream-Status: Inappropriate [vendor BSP change, from the Luckfox Aura SDK]
+---
+diff --git a/arch/arm64/boot/dts/rockchip/rv1126b-pinctrl.dtsi b/arch/arm64/boot/dts/rockchip/rv1126b-pinctrl.dtsi
+index f61e7435b..cf4e8108f 100644
+--- a/arch/arm64/boot/dts/rockchip/rv1126b-pinctrl.dtsi
++++ b/arch/arm64/boot/dts/rockchip/rv1126b-pinctrl.dtsi
+@@ -1803,27 +1803,27 @@
+ 		sdmmc1_bus4_pins: sdmmc1-bus4-pins {
+ 			rockchip,pins =
+ 				/* sdmmc1_d0 */
+-				<3 RK_PA2 1 &pcfg_pull_up>,
++				<3 RK_PA2 1 &pcfg_pull_up_drv_level_5_75>,
+ 				/* sdmmc1_d1 */
+-				<3 RK_PA3 1 &pcfg_pull_up>,
++				<3 RK_PA3 1 &pcfg_pull_up_drv_level_5_75>,
+ 				/* sdmmc1_d2 */
+-				<3 RK_PA4 1 &pcfg_pull_up>,
++				<3 RK_PA4 1 &pcfg_pull_up_drv_level_5_75>,
+ 				/* sdmmc1_d3 */
+-				<3 RK_PA5 1 &pcfg_pull_up>;
++				<3 RK_PA5 1 &pcfg_pull_up_drv_level_5_75>;
+ 		};
+ 
+ 		/omit-if-no-ref/
+ 		sdmmc1_cmd_pins: sdmmc1-cmd-pins {
+ 			rockchip,pins =
+ 				/* sdmmc1_cmd */
+-				<3 RK_PA1 1 &pcfg_pull_up>;
++				<3 RK_PA1 1 &pcfg_pull_up_drv_level_5_75>;
+ 		};
+ 
+ 		/omit-if-no-ref/
+ 		sdmmc1_clk_pins: sdmmc1-clk-pins {
+ 			rockchip,pins =
+ 				/* sdmmc1_clk */
+-				<3 RK_PA0 1 &pcfg_pull_none>;
++				<3 RK_PA0 1 &pcfg_pull_none_drv_level_5_75>;
+ 		};
+ 
+ 		/omit-if-no-ref/

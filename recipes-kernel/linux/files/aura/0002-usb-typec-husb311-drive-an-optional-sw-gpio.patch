@@ -1,0 +1,53 @@
+From: Luckfox <eng33@luckfox.com>
+Subject: [PATCH] usb: typec: husb311: drive an optional sw-gpio from the CC orientation
+
+The Aura routes the USB-C data lines through a switch selected by sw-gpios.
+
+Taken from the Luckfox Aura SDK (202611, kernel c67d457), where it is part of
+Luckfox's squashed board commit on top of rockchip-linux/kernel develop-6.1.
+
+Upstream-Status: Inappropriate [vendor BSP change, from the Luckfox Aura SDK]
+---
+diff --git a/drivers/usb/typec/tcpm/tcpci_husb311.c b/drivers/usb/typec/tcpm/tcpci_husb311.c
+index 31e8e28eb..62cd19cef 100644
+--- a/drivers/usb/typec/tcpm/tcpci_husb311.c
++++ b/drivers/usb/typec/tcpm/tcpci_husb311.c
+@@ -37,6 +37,7 @@ struct husb311_chip {
+ 	bool charge_on;
+ 	bool suspended;
+ 	bool wakeup;
++	struct gpio_desc *sw_gpio;
+ };
+ 
+ static int husb311_read8(struct husb311_chip *chip, unsigned int reg, u8 *val)
+@@ -198,6 +199,15 @@ static irqreturn_t husb311_irq(int irq, void *dev_id)
+ 					 tcpc_presenting_rd(role_ctrl, CC2));
+ 
+ 		dev_dbg(chip->dev, "CC1 %u, CC2 %u", cc1, cc2);
++		if (chip->sw_gpio) {
++			if (cc1 == TYPEC_CC_RD || cc1 == TYPEC_CC_RP_DEF || cc1 == TYPEC_CC_RP_1_5 || cc1 == TYPEC_CC_RP_3_0) {
++				gpiod_set_value(chip->sw_gpio, 1);
++				dev_dbg(chip->dev, "CC1 detected, set sw-gpio HIGH\n");
++			} else if (cc2 == TYPEC_CC_RD || cc2 == TYPEC_CC_RP_DEF || cc2 == TYPEC_CC_RP_1_5 || cc2 == TYPEC_CC_RP_3_0) {
++				gpiod_set_value(chip->sw_gpio, 0);
++				dev_dbg(chip->dev, "CC2 detected, set sw-gpio LOW\n");
++			}
++		}
+ 		if (cc1 == TYPEC_CC_RP_DEF) {
+ 			role_ctrl |= TCPC_ROLE_CTRL_CC_OPEN << TCPC_ROLE_CTRL_CC2_SHIFT;
+ 			husb311_write8(chip, TCPC_ROLE_CTRL, role_ctrl);
+@@ -278,6 +288,14 @@ static int husb311_probe(struct i2c_client *client,
+ 			return ret;
+ 	}
+ 
++	chip->sw_gpio = devm_gpiod_get_optional(chip->dev, "sw", GPIOD_OUT_LOW);
++	if (IS_ERR(chip->sw_gpio)) {
++		ret = PTR_ERR(chip->sw_gpio);
++		chip->sw_gpio = NULL;
++		if (ret != -ENODEV)
++			return ret;
++	}
++
+ 	ret = husb311_sw_reset(chip);
+ 	if (ret < 0) {
+ 		dev_err(chip->dev, "fail to soft reset, ret = %d\n", ret);

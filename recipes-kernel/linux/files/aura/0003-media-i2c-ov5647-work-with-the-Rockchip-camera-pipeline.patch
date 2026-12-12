@@ -1,0 +1,430 @@
+From: firepinn <4785534+firepinn@users.noreply.github.com>
+Subject: [PATCH] media: i2c: ov5647: work with the Rockchip camera pipeline
+
+Rockchip's CSI D-PHY derives the lane rate from V4L2_CID_LINK_FREQ and
+asks the sensor for its bus via get_mbus_config; rkaiq identifies the
+sensor through the rkmodule ioctls and the "m<idx>_<facing>_<name>"
+entity name. Add all of that to the mainline driver:
+
+- LINK_FREQ menu with the frequencies current mainline uses
+  (218.75 MHz for the full-rate modes, 145.83 MHz for VGA)
+- get_mbus_config: 2-lane CSI-2 D-PHY
+- g_frame_interval, which rkcif needs, from pixel rate, HTS and VTS
+- CROP_BOUNDS as the output frame of the current mode, which is how
+  rkcif and rkisp read it
+- a VBLANK minimum of the mode's own VTS or 1 ms, whichever is longer:
+  rkaiq reads that minimum as the nominal frame length (4 lines gave a
+  63 us blanking and stalled the ISP), and rkcif wants at least 1 ms
+  with the ISP online (the 2592x1944, 1080p and VGA modes had 24 lines,
+  under 1 ms)
+- RKMODULE_GET_MODULE_INFO, RKMODULE_{GET,SET}_HDR_CFG (no HDR),
+  RKMODULE_SET_QUICK_STREAM, with 32-bit compat
+- optional rockchip,camera-module-* properties and the Rockchip
+  subdev name
+
+Upstream-Status: Inappropriate [Rockchip vendor kernel interfaces]
+---
+diff --git a/drivers/media/i2c/ov5647.c b/drivers/media/i2c/ov5647.c
+index 847a7bbb6..6e387b169 100644
+--- a/drivers/media/i2c/ov5647.c
++++ b/drivers/media/i2c/ov5647.c
+@@ -20,6 +20,7 @@
+ #include <linux/module.h>
+ #include <linux/of_graph.h>
+ #include <linux/pm_runtime.h>
++#include <linux/rk-camera-module.h>
+ #include <linux/slab.h>
+ #include <linux/videodev2.h>
+ #include <media/v4l2-ctrls.h>
+@@ -28,6 +29,8 @@
+ #include <media/v4l2-fwnode.h>
+ #include <media/v4l2-image-sizes.h>
+ #include <media/v4l2-mediabus.h>
++#include <linux/compat.h>
++#include <linux/uaccess.h>
+ 
+ /*
+  * From the datasheet, "20ms after PWDN goes low or 20ms after RESETB goes
+@@ -72,8 +75,9 @@
+ #define OV5647_PIXEL_ARRAY_WIDTH	2592U
+ #define OV5647_PIXEL_ARRAY_HEIGHT	1944U
+ 
+-#define OV5647_VBLANK_MIN		4
+ #define OV5647_VTS_MAX			32767
++/* rkcif wants at least this much vertical blanking with the ISP online. */
++#define OV5647_VBLANK_MIN_US		1000
+ 
+ #define OV5647_EXPOSURE_MIN		4
+ #define OV5647_EXPOSURE_STEP		1
+@@ -85,10 +89,21 @@ struct regval_list {
+ 	u8 data;
+ };
+ 
++#define OV5647_NAME		"ov5647"
++#define OV5647_LANES		2
++
++#define FREQ_INDEX_FULL		0
++#define FREQ_INDEX_VGA		1
++static const s64 ov5647_link_freqs[] = {
++	[FREQ_INDEX_FULL]	= 218750000,
++	[FREQ_INDEX_VGA]	= 145833300,
++};
++
+ struct ov5647_mode {
+ 	struct v4l2_mbus_framefmt	format;
+ 	struct v4l2_rect		crop;
+ 	u64				pixel_rate;
++	unsigned int			link_freq_index;
+ 	int				hts;
+ 	int				vts;
+ 	const struct regval_list	*reg_list;
+@@ -105,10 +120,15 @@ struct ov5647 {
+ 	struct v4l2_ctrl_handler	ctrls;
+ 	const struct ov5647_mode	*mode;
+ 	struct v4l2_ctrl		*pixel_rate;
++	struct v4l2_ctrl		*link_freq;
+ 	struct v4l2_ctrl		*hblank;
+ 	struct v4l2_ctrl		*vblank;
+ 	struct v4l2_ctrl		*exposure;
+ 	bool				streaming;
++	u32				module_index;
++	const char			*module_facing;
++	const char			*module_name;
++	const char			*len_name;
+ };
+ 
+ static inline struct ov5647 *to_sensor(struct v4l2_subdev *sd)
+@@ -506,6 +526,7 @@ static const struct ov5647_mode ov5647_modes[] = {
+ 			.height		= 1944
+ 		},
+ 		.pixel_rate	= 87500000,
++		.link_freq_index = FREQ_INDEX_FULL,
+ 		.hts		= 2844,
+ 		.vts		= 0x7b0,
+ 		.reg_list	= ov5647_2592x1944_10bpp,
+@@ -527,6 +548,7 @@ static const struct ov5647_mode ov5647_modes[] = {
+ 			.height		= 1080,
+ 		},
+ 		.pixel_rate	= 81666700,
++		.link_freq_index = FREQ_INDEX_FULL,
+ 		.hts		= 2416,
+ 		.vts		= 0x450,
+ 		.reg_list	= ov5647_1080p30_10bpp,
+@@ -548,6 +570,7 @@ static const struct ov5647_mode ov5647_modes[] = {
+ 			.height		= 1944,
+ 		},
+ 		.pixel_rate	= 81666700,
++		.link_freq_index = FREQ_INDEX_FULL,
+ 		.hts		= 1896,
+ 		.vts		= 0x59b,
+ 		.reg_list	= ov5647_2x2binned_10bpp,
+@@ -569,6 +592,7 @@ static const struct ov5647_mode ov5647_modes[] = {
+ 			.height		= 1920,
+ 		},
+ 		.pixel_rate	= 55000000,
++		.link_freq_index = FREQ_INDEX_VGA,
+ 		.hts		= 1852,
+ 		.vts		= 0x1f8,
+ 		.reg_list	= ov5647_640x480_10bpp,
+@@ -576,6 +600,19 @@ static const struct ov5647_mode ov5647_modes[] = {
+ 	},
+ };
+ 
++/*
++ * Shortest vertical blanking for a mode: its own VTS, or 1 ms of lines if
++ * that is longer. rkaiq reads the VBLANK minimum as the nominal frame length.
++ */
++static u32 ov5647_vblank_min(const struct ov5647_mode *mode)
++{
++	u32 lines_1ms = DIV_ROUND_UP_ULL((u64)mode->pixel_rate,
++					 (u64)mode->hts * (USEC_PER_SEC /
++							   OV5647_VBLANK_MIN_US));
++
++	return max_t(u32, mode->vts - mode->format.height, lines_1ms);
++}
++
+ /* Default sensor mode is 2x2 binned 640x480 SBGGR10_1X10. */
+ #define OV5647_DEFAULT_MODE	(&ov5647_modes[3])
+ #define OV5647_DEFAULT_FORMAT	(ov5647_modes[3].format)
+@@ -845,10 +882,92 @@ static int ov5647_sensor_set_register(struct v4l2_subdev *sd,
+ }
+ #endif
+ 
++static void ov5647_get_module_inf(struct ov5647 *sensor,
++				  struct rkmodule_inf *inf)
++{
++	memset(inf, 0, sizeof(*inf));
++	strscpy(inf->base.sensor, OV5647_NAME, sizeof(inf->base.sensor));
++	strscpy(inf->base.module, sensor->module_name, sizeof(inf->base.module));
++	strscpy(inf->base.lens, sensor->len_name, sizeof(inf->base.lens));
++}
++
++static int ov5647_stream_on(struct v4l2_subdev *sd);
++static int ov5647_stream_off(struct v4l2_subdev *sd);
++
++static long ov5647_ioctl(struct v4l2_subdev *sd, unsigned int cmd, void *arg)
++{
++	struct ov5647 *sensor = to_sensor(sd);
++	struct rkmodule_hdr_cfg *hdr;
++	u32 stream;
++
++	switch (cmd) {
++	case RKMODULE_GET_MODULE_INFO:
++		ov5647_get_module_inf(sensor, (struct rkmodule_inf *)arg);
++		return 0;
++	case RKMODULE_GET_HDR_CFG:
++		hdr = (struct rkmodule_hdr_cfg *)arg;
++		hdr->esp.mode = HDR_NORMAL_VC;
++		hdr->hdr_mode = NO_HDR;
++		return 0;
++	case RKMODULE_SET_HDR_CFG:
++		hdr = (struct rkmodule_hdr_cfg *)arg;
++		return hdr->hdr_mode == NO_HDR ? 0 : -EINVAL;
++	case RKMODULE_SET_QUICK_STREAM:
++		stream = *((u32 *)arg);
++		return stream ? ov5647_stream_on(sd) : ov5647_stream_off(sd);
++	default:
++		return -ENOIOCTLCMD;
++	}
++}
++
++#ifdef CONFIG_COMPAT
++static long ov5647_compat_ioctl32(struct v4l2_subdev *sd, unsigned int cmd,
++				  unsigned long arg)
++{
++	void __user *up = compat_ptr(arg);
++	struct rkmodule_inf *inf;
++	struct rkmodule_hdr_cfg hdr;
++	u32 stream;
++	long ret;
++
++	switch (cmd) {
++	case RKMODULE_GET_MODULE_INFO:
++		/* struct rkmodule_inf is too large for the stack */
++		inf = kzalloc(sizeof(*inf), GFP_KERNEL);
++		if (!inf)
++			return -ENOMEM;
++		ret = ov5647_ioctl(sd, cmd, inf);
++		if (!ret && copy_to_user(up, inf, sizeof(*inf)))
++			ret = -EFAULT;
++		kfree(inf);
++		return ret;
++	case RKMODULE_GET_HDR_CFG:
++		ret = ov5647_ioctl(sd, cmd, &hdr);
++		if (!ret && copy_to_user(up, &hdr, sizeof(hdr)))
++			ret = -EFAULT;
++		return ret;
++	case RKMODULE_SET_HDR_CFG:
++		if (copy_from_user(&hdr, up, sizeof(hdr)))
++			return -EFAULT;
++		return ov5647_ioctl(sd, cmd, &hdr);
++	case RKMODULE_SET_QUICK_STREAM:
++		if (copy_from_user(&stream, up, sizeof(stream)))
++			return -EFAULT;
++		return ov5647_ioctl(sd, cmd, &stream);
++	default:
++		return -ENOIOCTLCMD;
++	}
++}
++#endif
++
+ /* Subdev core operations registration */
+ static const struct v4l2_subdev_core_ops ov5647_subdev_core_ops = {
+ 	.subscribe_event	= v4l2_ctrl_subdev_subscribe_event,
+ 	.unsubscribe_event	= v4l2_event_subdev_unsubscribe,
++	.ioctl			= ov5647_ioctl,
++#ifdef CONFIG_COMPAT
++	.compat_ioctl32		= ov5647_compat_ioctl32,
++#endif
+ #ifdef CONFIG_VIDEO_ADV_DEBUG
+ 	.g_register		= ov5647_sensor_get_register,
+ 	.s_register		= ov5647_sensor_set_register,
+@@ -914,8 +1033,27 @@ static int ov5647_s_stream(struct v4l2_subdev *sd, int enable)
+ 	return ret;
+ }
+ 
++/* rkcif reads the frame rate from the sensor. */
++static int ov5647_g_frame_interval(struct v4l2_subdev *sd,
++				   struct v4l2_subdev_frame_interval *fi)
++{
++	struct ov5647 *sensor = to_sensor(sd);
++	const struct ov5647_mode *mode;
++	u32 vts;
++
++	mutex_lock(&sensor->lock);
++	mode = sensor->mode;
++	vts = mode->format.height + sensor->vblank->val;
++	fi->interval.numerator = mode->hts * vts;
++	fi->interval.denominator = mode->pixel_rate;
++	mutex_unlock(&sensor->lock);
++
++	return 0;
++}
++
+ static const struct v4l2_subdev_video_ops ov5647_subdev_video_ops = {
+ 	.s_stream =		ov5647_s_stream,
++	.g_frame_interval =	ov5647_g_frame_interval,
+ };
+ 
+ static int ov5647_enum_mbus_code(struct v4l2_subdev *sd,
+@@ -997,18 +1135,19 @@ static int ov5647_set_pad_fmt(struct v4l2_subdev *sd,
+ 		sensor->mode = mode;
+ 		__v4l2_ctrl_modify_range(sensor->pixel_rate, mode->pixel_rate,
+ 					 mode->pixel_rate, 1, mode->pixel_rate);
++		__v4l2_ctrl_s_ctrl(sensor->link_freq, mode->link_freq_index);
+ 
+ 		hblank = mode->hts - mode->format.width;
+ 		__v4l2_ctrl_modify_range(sensor->hblank, hblank, hblank, 1,
+ 					 hblank);
+ 
+-		vblank = mode->vts - mode->format.height;
+-		__v4l2_ctrl_modify_range(sensor->vblank, OV5647_VBLANK_MIN,
++		vblank = ov5647_vblank_min(mode);
++		__v4l2_ctrl_modify_range(sensor->vblank, vblank,
+ 					 OV5647_VTS_MAX - mode->format.height,
+ 					 1, vblank);
+ 		__v4l2_ctrl_s_ctrl(sensor->vblank, vblank);
+ 
+-		exposure_max = mode->vts - 4;
++		exposure_max = mode->format.height + vblank - 4;
+ 		exposure_def = min(exposure_max, OV5647_EXPOSURE_DEFAULT);
+ 		__v4l2_ctrl_modify_range(sensor->exposure,
+ 					 sensor->exposure->minimum,
+@@ -1045,8 +1184,24 @@ static int ov5647_get_selection(struct v4l2_subdev *sd,
+ 
+ 		return 0;
+ 
++	case V4L2_SEL_TGT_CROP_BOUNDS: {
++		/*
++		 * Rockchip's rkcif and rkisp take CROP_BOUNDS as the usable
++		 * part of the output frame, not of the pixel array.
++		 */
++		struct ov5647 *sensor = to_sensor(sd);
++
++		mutex_lock(&sensor->lock);
++		sel->r.top = 0;
++		sel->r.left = 0;
++		sel->r.width = sensor->mode->format.width;
++		sel->r.height = sensor->mode->format.height;
++		mutex_unlock(&sensor->lock);
++
++		return 0;
++	}
++
+ 	case V4L2_SEL_TGT_CROP_DEFAULT:
+-	case V4L2_SEL_TGT_CROP_BOUNDS:
+ 		sel->r.top = OV5647_PIXEL_ARRAY_TOP;
+ 		sel->r.left = OV5647_PIXEL_ARRAY_LEFT;
+ 		sel->r.width = OV5647_PIXEL_ARRAY_WIDTH;
+@@ -1058,7 +1213,20 @@ static int ov5647_get_selection(struct v4l2_subdev *sd,
+ 	return -EINVAL;
+ }
+ 
++static int ov5647_g_mbus_config(struct v4l2_subdev *sd, unsigned int pad_id,
++				struct v4l2_mbus_config *config)
++{
++	struct ov5647 *sensor = to_sensor(sd);
++
++	config->type = V4L2_MBUS_CSI2_DPHY;
++	config->bus.mipi_csi2.num_data_lanes = OV5647_LANES;
++	config->bus.mipi_csi2.flags = sensor->clock_ncont ?
++		V4L2_MBUS_CSI2_NONCONTINUOUS_CLOCK : 0;
++	return 0;
++}
++
+ static const struct v4l2_subdev_pad_ops ov5647_subdev_pad_ops = {
++	.get_mbus_config	= ov5647_g_mbus_config,
+ 	.enum_mbus_code		= ov5647_enum_mbus_code,
+ 	.enum_frame_size	= ov5647_enum_frame_size,
+ 	.set_fmt		= ov5647_set_pad_fmt,
+@@ -1270,7 +1438,7 @@ static int ov5647_init_controls(struct ov5647 *sensor)
+ 	struct i2c_client *client = v4l2_get_subdevdata(&sensor->sd);
+ 	int hblank, exposure_max, exposure_def;
+ 
+-	v4l2_ctrl_handler_init(&sensor->ctrls, 8);
++	v4l2_ctrl_handler_init(&sensor->ctrls, 9);
+ 
+ 	v4l2_ctrl_new_std(&sensor->ctrls, &ov5647_ctrl_ops,
+ 			  V4L2_CID_AUTOGAIN, 0, 1, 1, 0);
+@@ -1282,7 +1450,8 @@ static int ov5647_init_controls(struct ov5647 *sensor)
+ 			       V4L2_CID_EXPOSURE_AUTO, V4L2_EXPOSURE_MANUAL,
+ 			       0, V4L2_EXPOSURE_MANUAL);
+ 
+-	exposure_max = sensor->mode->vts - 4;
++	exposure_max = sensor->mode->format.height +
++		       ov5647_vblank_min(sensor->mode) - 4;
+ 	exposure_def = min(exposure_max, OV5647_EXPOSURE_DEFAULT);
+ 	sensor->exposure = v4l2_ctrl_new_std(&sensor->ctrls, &ov5647_ctrl_ops,
+ 					     V4L2_CID_EXPOSURE,
+@@ -1301,6 +1470,13 @@ static int ov5647_init_controls(struct ov5647 *sensor)
+ 					       sensor->mode->pixel_rate, 1,
+ 					       sensor->mode->pixel_rate);
+ 
++	/* Rockchip's CSI D-PHY derives the lane rate from LINK_FREQ. */
++	sensor->link_freq = v4l2_ctrl_new_int_menu(&sensor->ctrls, NULL,
++						   V4L2_CID_LINK_FREQ,
++						   ARRAY_SIZE(ov5647_link_freqs) - 1,
++						   sensor->mode->link_freq_index,
++						   ov5647_link_freqs);
++
+ 	/* By default, HBLANK is read only, but it does change per mode. */
+ 	hblank = sensor->mode->hts - sensor->mode->format.width;
+ 	sensor->hblank = v4l2_ctrl_new_std(&sensor->ctrls, &ov5647_ctrl_ops,
+@@ -1308,16 +1484,17 @@ static int ov5647_init_controls(struct ov5647 *sensor)
+ 					   hblank);
+ 
+ 	sensor->vblank = v4l2_ctrl_new_std(&sensor->ctrls, &ov5647_ctrl_ops,
+-					   V4L2_CID_VBLANK, OV5647_VBLANK_MIN,
++					   V4L2_CID_VBLANK,
++					   ov5647_vblank_min(sensor->mode),
+ 					   OV5647_VTS_MAX -
+ 					   sensor->mode->format.height, 1,
+-					   sensor->mode->vts -
+-					   sensor->mode->format.height);
++					   ov5647_vblank_min(sensor->mode));
+ 
+ 	if (sensor->ctrls.error)
+ 		goto handler_free;
+ 
+ 	sensor->pixel_rate->flags |= V4L2_CTRL_FLAG_READ_ONLY;
++	sensor->link_freq->flags |= V4L2_CTRL_FLAG_READ_ONLY;
+ 	sensor->hblank->flags |= V4L2_CTRL_FLAG_READ_ONLY;
+ 	sensor->sd.ctrl_handler = &sensor->ctrls;
+ 
+@@ -1377,6 +1554,25 @@ static int ov5647_probe(struct i2c_client *client)
+ 		}
+ 	}
+ 
++	/*
++	 * Rockchip camera-module properties: rkaiq picks the IQ file from
++	 * the sensor, module and lens names, and the entity name from the
++	 * module index and facing. Optional, so plain DTs keep working.
++	 */
++	sensor->module_facing = "back";
++	sensor->module_name = "default";
++	sensor->len_name = "default";
++	if (np) {
++		of_property_read_u32(np, RKMODULE_CAMERA_MODULE_INDEX,
++				     &sensor->module_index);
++		of_property_read_string(np, RKMODULE_CAMERA_MODULE_FACING,
++					&sensor->module_facing);
++		of_property_read_string(np, RKMODULE_CAMERA_MODULE_NAME,
++					&sensor->module_name);
++		of_property_read_string(np, RKMODULE_CAMERA_LENS_NAME,
++					&sensor->len_name);
++	}
++
+ 	sensor->xclk = devm_clk_get(dev, NULL);
+ 	if (IS_ERR(sensor->xclk)) {
+ 		dev_err(dev, "could not get xclk");
+@@ -1406,6 +1602,10 @@ static int ov5647_probe(struct i2c_client *client)
+ 
+ 	sd = &sensor->sd;
+ 	v4l2_i2c_subdev_init(sd, client, &ov5647_subdev_ops);
++	snprintf(sd->name, sizeof(sd->name), "m%02d_%s_%s %s",
++		 sensor->module_index,
++		 strcmp(sensor->module_facing, "back") ? "f" : "b",
++		 OV5647_NAME, dev_name(dev));
+ 	sd->internal_ops = &ov5647_subdev_internal_ops;
+ 	sd->flags |= V4L2_SUBDEV_FL_HAS_DEVNODE | V4L2_SUBDEV_FL_HAS_EVENTS;
+ 

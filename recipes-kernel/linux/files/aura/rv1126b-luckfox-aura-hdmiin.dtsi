@@ -1,0 +1,52 @@
+/*
+ * Audio: free SAI2 for the RK628 HDMI RX I2S capture path.
+ * acodec_sound (rockchip,multicodecs-card) and hdmiin-sound
+ * (simple-audio-card) both bind SAI2 as their DAI, which ends up in
+ * "RX FIFO Level Err" and "Input/output error" on capture. Keep the
+ * on-chip codec side disabled so only hdmiin-sound owns SAI2.
+ */
+
+/ {
+	rk628_dc: rk628-dc {
+		compatible = "rockchip,dummy-codec";
+		#sound-dai-cells = <0>;
+	};
+
+	hdmiin-sound {
+		compatible = "simple-audio-card";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,name = "rockchip,hdmiin";
+		simple-audio-card,bitclock-master = <&dailink0_master>;
+		simple-audio-card,frame-master = <&dailink0_master>;
+		status = "okay";
+		simple-audio-card,cpu {
+			sound-dai = <&sai1>;
+		};
+		dailink0_master: simple-audio-card,codec {
+			sound-dai = <&rk628_dc>;
+		};
+	};
+};
+
+&sai1 {
+	#sound-dai-cells = <0>;
+	rockchip,capture-only;
+	rockchip,slot-width = <16>;
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&sai1m2_lrck_pins
+		&sai1m2_sclk_pins
+		&sai1m2_sdi_pins>;
+};
+
+&rkaiisp {
+	status = "disabled";
+};
+
+&rkaiisp_mmu {
+	status = "disabled";
+};
+
+&rkaiisp_vir0 {
+	status = "disabled";
+};
