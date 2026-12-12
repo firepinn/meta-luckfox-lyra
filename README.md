@@ -1,10 +1,13 @@
 # meta-luckfox-lyra
 
-Yocto BSP layer for the **Luckfox Lyra Pi** (Rockchip RK3506B). Builds a
-bootable image with OpenSSH, both Ethernet ports on DHCP,
-driver coverage for the on-board peripherals, and a working Cortex-M0 sidecar.
-It also carries the **Luckfox Lyra PLC** ([docs/LYRA-PLC.md](docs/LYRA-PLC.md))
-and the **Luckfox Aura** (Rockchip RV1126B, [docs/AURA.md](docs/AURA.md)).
+Yocto BSP layer for Luckfox boards. Each machine builds a bootable image with
+OpenSSH and drivers for the board's peripherals.
+
+| Board | SoC | Machines | Details |
+|---|---|---|---|
+| Lyra Pi | Rockchip RK3506B | `luckfox-lyra-pi-a`, `luckfox-lyra-pi-b` | this README |
+| Lyra PLC | Rockchip RK3506B | `luckfox-lyra-plc` | [docs/LYRA-PLC.md](docs/LYRA-PLC.md) |
+| Aura | Rockchip RV1126B | `luckfox-aura` | [docs/AURA.md](docs/AURA.md) |
 
 Self-contained: the layer pins its own dependencies and carries its own build
 templates, so you can delete everything except this repository, re-clone, and
@@ -69,11 +72,8 @@ otherwise). That is inert with no module fitted, so **one image covers W and
 non-W boards**. Both DTBs ship in `/boot` if you would rather point extlinux at
 the other.
 
-Two more boards have their own pages: `luckfox-lyra-plc`
-([docs/LYRA-PLC.md](docs/LYRA-PLC.md)) and `luckfox-aura`
-([docs/AURA.md](docs/AURA.md)). The Aura builds Rockchip's vendor kernel and
-U-Boot, and its camera tuning and Wi-Fi driver need two tarballs made from the
-Luckfox Aura SDK; the rest of this README is about the Lyra boards.
+The Lyra PLC and the Aura are described on their own pages (see the table at
+the top).
 
 ## Flashing
 
