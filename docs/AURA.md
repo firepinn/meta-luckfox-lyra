@@ -26,13 +26,20 @@ image builds and boots, but without camera tuning or Wi-Fi.
 | `LUCKFOX_RKAIQ_TARBALL` | `camera-engine-rkaiq` (rkaiq 3A library and `rkaiq_3A_server`) | `git --git-dir=<sdk>/.repo/projects/media/isp/camera_engine_rkaiq.git archive --prefix=camera_engine_rkaiq/ refs/remotes/m/luckfox-release \| gzip -n > camera_engine_rkaiq-<rev>.tar.gz` |
 | `LUCKFOX_VS6621_TARBALL` | `vs6621-wifi` (Seekwave SWT6621S driver and firmware) | in the SDK's `sysdrv/drv_ko/wifi` project: `git archive --prefix=vs6621/ <rev>:vs6621 \| gzip -n > vs6621.tar.gz` |
 
-## Boot medium
+## Boot chain
 
-GPT, as in the Luckfox SDK: the idblock (DDR init and SPL) raw at 32 KiB,
-partition `uboot` at 2 MiB (U-Boot, TF-A and OP-TEE in one FIT), `boot`
-(a Rockchip boot.img with kernel, DTB and resource image), `rootfs`, and
-`data`, which grows to fill the eMMC on first boot. The image is a `.wic`
-for the eMMC or a microSD card.
+```
+BootROM
+  -> idblock @ 32 KiB (rkbin DDR init + vendor SPL, Rockchip "RKNS" format)
+  -> partition "uboot" @ 2 MiB: FIT with U-Boot, TF-A and OP-TEE
+  -> partition "boot": Rockchip boot.img (Image + dtb + resource)
+  -> rootfs (found by PARTUUID) -> systemd
+```
+
+Layout (`files/wic/luckfox-aura.wks.in`), GPT as in the Luckfox SDK: the raw
+idblock, then `uboot`, `boot`, `rootfs` (2 GiB) and `data`, which grows to
+fill the medium on first boot. The image is a `.wic` for the eMMC or a
+microSD card.
 
 ## Flashing
 
@@ -70,6 +77,19 @@ runs at 1500000 baud.
 | Gigabit Ethernet | Not working yet: the kernel logs `cannot get clock clk_mac_speed`; links come up but pass no traffic |
 | Display (DSI), HDMI-in, NPU | Not tested |
 
+## Fixes carried by this layer
+
+- Three kernel patches in `recipes-kernel/linux/files/aura/`: a higher drive
+  strength for the eMMC/SD controller and the USB-C data switch, both from
+  the Luckfox Aura SDK, and the OV5647 driver on Rockchip's camera pipeline
+  (below).
+- Two vendor build traps fail the build instead of producing an image that
+  does not boot: the idblock must be the new "RKNS" format (the U-Boot
+  recipe checks it), and the kernel's `boot.img` must be a FIT image, which
+  needs `BOOT_ITS` set (the kernel recipe checks it).
+- U-Boot falls back to rockusb when booting fails, so a broken image shows
+  up as `Loader` on USB and can be reflashed without buttons.
+
 ## Camera
 
 `rv1126b-luckfox-aura-cam-ov5647.dtsi` describes an OV5647 module (tested
@@ -96,3 +116,11 @@ Live view on a Linux host, over the OTG link:
 ```bash
 ssh root@192.168.7.1 cam-h264.sh | mpv --demuxer-lavf-format=h264 --profile=low-latency --untimed -
 ```
+
+## Provenance
+
+The board DTS, kernel defconfig and two of the kernel patches come from the
+Luckfox Aura SDK (202611). Kernel, U-Boot, `rkbin` and the video encoder
+library ([`rockchip-linux/mpp`](https://github.com/rockchip-linux/mpp)) are
+Rockchip's public repositories. The OV5647 black level and white balance come
+from Raspberry Pi's tuning in libcamera.
