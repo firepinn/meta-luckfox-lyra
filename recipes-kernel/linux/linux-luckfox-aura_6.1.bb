@@ -32,6 +32,8 @@ SRC_URI = " \
     file://aura/usb-gadget.cfg \
     file://aura/camera.cfg \
     file://aura/encoder.cfg \
+    file://aura/rauc.cfg \
+    file://aura/preempt.cfg \
     file://systemd.cfg \
 "
 SRCREV = "18a1dd9d033bb89ec7f7f1587b6caa3563661746"
@@ -63,7 +65,7 @@ do_configure:prepend() {
     install -m 0644 ${UNPACKDIR}/aura/*.dts ${UNPACKDIR}/aura/*.dtsi "$dtsdir/"
 }
 
-LUCKFOX_KERNEL_CFGS = "systemd.cfg aura/usb-gadget.cfg aura/camera.cfg aura/encoder.cfg"
+LUCKFOX_KERNEL_CFGS = "systemd.cfg aura/usb-gadget.cfg aura/camera.cfg aura/encoder.cfg aura/rauc.cfg aura/preempt.cfg"
 
 do_configure() {
     install -d ${B}
@@ -74,14 +76,16 @@ do_configure() {
     oe_runmake -C ${S} O=${B} olddefconfig
 
     for sym in CONFIG_EXT4_FS CONFIG_MMC_DW_ROCKCHIP CONFIG_STMMAC_ETH CONFIG_DEVTMPFS \
-               CONFIG_CGROUPS CONFIG_FHANDLE CONFIG_USB_CONFIGFS_NCM CONFIG_VIDEO_OV5647; do
+               CONFIG_CGROUPS CONFIG_FHANDLE CONFIG_USB_CONFIGFS_NCM CONFIG_VIDEO_OV5647 \
+               CONFIG_DM_VERITY CONFIG_BLK_DEV_LOOP CONFIG_SQUASHFS CONFIG_PREEMPT; do
         grep -q "^${sym}=y" ${B}/.config || bbfatal "$sym must be built in for ${MACHINE}"
     done
 }
 
 # Rockchip's boot.img: a FIT of Image.lz4, the board DTB and the resource
 # image, made by the vendor tree's scripts/mkimg (the "<dtb>.img" target).
-# U-Boot's boot_fit loads it from the "boot" partition.
+# Each RAUC slot carries it in /boot (package kernel-bootimg); the A/B boot
+# script (aura-rauc-boot) loads it from the slot it boots and runs boot_fit.
 do_compile:append() {
     oe_runmake -C ${S} O=${B} MAKE_MODULES=n MKIMAGE=mkimage BOOT_ITS=${S}/boot.its rv1126b-luckfox-aura.img
     [ -f ${B}/boot.img ] || bbfatal "scripts/mkimg did not produce boot.img"
@@ -90,6 +94,13 @@ do_compile:append() {
     [ "$(head -c 4 ${B}/boot.img | od -An -tx1 | tr -d ' ')" = "d00dfeed" ] || \
         bbfatal "boot.img is not a FIT image"
 }
+
+do_install:append() {
+    install -D -m 0644 ${B}/boot.img ${D}/${KERNEL_IMAGEDEST}/boot.img
+}
+
+PACKAGES =+ "${KERNEL_PACKAGE_NAME}-bootimg"
+FILES:${KERNEL_PACKAGE_NAME}-bootimg = "/${KERNEL_IMAGEDEST}/boot.img"
 
 do_deploy:append() {
     install -m 0644 ${B}/boot.img ${DEPLOYDIR}/boot.img

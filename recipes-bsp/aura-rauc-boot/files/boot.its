@@ -1,0 +1,19 @@
+/dts-v1/;
+
+/ {
+	description = "Luckfox Aura RAUC A/B boot script";
+	#address-cells = <1>;
+
+	images {
+		script {
+			description = "bootchooser";
+			data = /incbin/("boot.cmd.out");
+			type = "script";
+			arch = "arm64";
+			compression = "none";
+			hash {
+				algo = "crc32";
+			};
+		};
+	};
+};

@@ -20,8 +20,13 @@
 	model = "Luckfox Aura";
 	compatible = "rockchip,rv1126b-evb1-v11", "rockchip,rv1126b";
 
+	/*
+	 * No root= here: the RAUC A/B boot script passes the booted slot's
+	 * PARTUUID, and the vendor U-Boot would let a root= in this node
+	 * replace it.
+	 */
 	chosen {
-		bootargs = "earlycon=uart8250,mmio32,0x20810000 console=ttyFIQ0 rw root=PARTUUID=614e0000-0000 rootfstype=ext4 rootwait snd_soc_core.prealloc_buffer_size_kbytes=16 coherent_pool=32K";
+		bootargs = "earlycon=uart8250,mmio32,0x20810000 console=ttyFIQ0 rw rootfstype=ext4 rootwait snd_soc_core.prealloc_buffer_size_kbytes=16 coherent_pool=32K";
 	};
 
 	sdio_pwrseq: sdio-pwrseq {

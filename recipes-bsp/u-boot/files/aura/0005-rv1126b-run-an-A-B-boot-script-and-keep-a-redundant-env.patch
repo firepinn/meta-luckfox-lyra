@@ -1,0 +1,66 @@
+From fa17b50cebf9d6408575e741e241557bfc472f74 Mon Sep 17 00:00:00 2001
+From: firepinn <4785534+firepinn@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 22:51:46 +0100
+Subject: [PATCH 5/5] rv1126b: run an A/B boot script and keep a redundant MMC
+ environment
+
+An A/B update scheme such as RAUC's needs two things from U-Boot: a
+boot script that picks the slot from boot counters in the environment,
+and an environment on the eMMC that survives a power cut while the
+counters are saved.
+
+Run boot.scr from partition 3 of the boot device before the stock
+boot_fit path; a board without one boots as before. This build has no
+legacy image support, so the script is the "script" image of a FIT.
+With CONFIG_ENV_IS_IN_MMC, keep a redundant copy right after the first.
+
+Upstream-Status: Inappropriate [board policy for the Luckfox Aura]
+---
+ include/configs/evb_rv1126b.h    | 9 +++++++++
+ include/configs/rv1126b_common.h | 9 +++++++++
+ 2 files changed, 18 insertions(+)
+
+diff --git a/include/configs/evb_rv1126b.h b/include/configs/evb_rv1126b.h
+index 8818923..eec2adf 100644
+--- a/include/configs/evb_rv1126b.h
++++ b/include/configs/evb_rv1126b.h
+@@ -18,6 +18,15 @@
+ 
+ #define CONFIG_SYS_MMC_ENV_DEV		0
+ 
++#ifdef CONFIG_ENV_IS_IN_MMC
++/*
++ * A second copy right after the first, so a power cut during saveenv (the
++ * A/B bootchooser saves its boot counters on every boot) leaves one intact.
++ */
++#define CONFIG_SYS_REDUNDAND_ENVIRONMENT
++#define CONFIG_ENV_OFFSET_REDUND	(CONFIG_ENV_OFFSET + CONFIG_ENV_SIZE)
++#endif
++
+ #undef CONFIG_BOOTCOMMAND
+ #define CONFIG_BOOTCOMMAND	RKIMG_BOOTCOMMAND
+ 
+diff --git a/include/configs/rv1126b_common.h b/include/configs/rv1126b_common.h
+index 972e91d..7bab4f9 100644
+--- a/include/configs/rv1126b_common.h
++++ b/include/configs/rv1126b_common.h
+@@ -107,7 +107,16 @@
+ #define RKIMG_BOOTCOMMAND		\
+ 	"boot_fit;"
+ #else
++/*
++ * A boot.scr on partition 3 (an A/B bootchooser, e.g. RAUC's) runs first and
++ * boots its slot itself; without one the stock boot_fit path follows. This
++ * build has no legacy image support, so boot.scr is a FIT whose image node
++ * "script" holds the script.
++ */
+ #define RKIMG_BOOTCOMMAND		\
++	"if load ${devtype} ${devnum}:3 ${scriptaddr} boot.scr; then "	\
++		"source ${scriptaddr}:script;"	\
++	"fi;"				\
+ 	"boot_fit;"			\
+ 	"boot_android ${devtype} ${devnum};"	\
+ 	"rockusb 0 ${devtype} ${devnum};"
+-- 
+2.56.1
+

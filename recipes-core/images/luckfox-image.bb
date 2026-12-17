@@ -166,6 +166,11 @@ EOFSVC
 LUCKFOX_WIFI_SSID ?= ""
 LUCKFOX_WIFI_PSK ?= ""
 LUCKFOX_WIFI_COUNTRY ?= "00"
+# "1" (A/B boards, whose updates replace the whole root filesystem): with no
+# credentials baked in, wpa_supplicant reads
+# /data/wpa_supplicant/wpa_supplicant-nl80211-wlan0.conf, which survives an
+# update, and its wlan0 unit is enabled and starts once that file exists.
+LUCKFOX_WIFI_CONF_ON_DATA ?= "0"
 
 configure_wireless() {
     # AIC8800DC WiFi (USB) on the Lyra boards: aic_load_fw uploads firmware,
@@ -221,6 +226,34 @@ EOFWL
         install -d ${IMAGE_ROOTFS}${sysconfdir}/systemd/system/multi-user.target.wants
         ln -sf ${systemd_system_unitdir}/wpa_supplicant-nl80211@.service \
             ${IMAGE_ROOTFS}${sysconfdir}/systemd/system/multi-user.target.wants/wpa_supplicant-nl80211@wlan0.service
+    elif [ "${LUCKFOX_WIFI_CONF_ON_DATA}" = "1" ]; then
+        dropin=${IMAGE_ROOTFS}${sysconfdir}/systemd/system/wpa_supplicant-nl80211@.service.d
+        install -d $dropin
+        printf '%s\n' \
+            "[Unit]" \
+            "RequiresMountsFor=/data" \
+            "ConditionPathExists=/data/wpa_supplicant/wpa_supplicant-nl80211-%I.conf" \
+            "" \
+            "[Service]" \
+            "ExecStart=" \
+            "ExecStart=${sbindir}/wpa_supplicant -c/data/wpa_supplicant/wpa_supplicant-nl80211-%I.conf -Dnl80211 -i%I" \
+            > $dropin/10-conf-on-data.conf
+        install -d ${IMAGE_ROOTFS}${sysconfdir}/systemd/system/multi-user.target.wants
+        ln -sf ${systemd_system_unitdir}/wpa_supplicant-nl80211@.service \
+            ${IMAGE_ROOTFS}${sysconfdir}/systemd/system/multi-user.target.wants/wpa_supplicant-nl80211@wlan0.service
+        cat > ${IMAGE_ROOTFS}${sysconfdir}/wpa_supplicant/wpa_supplicant-nl80211-wlan0.conf <<'EOFWPA3'
+# Not used on this board: wpa_supplicant reads its wlan0 configuration from
+# /data, which survives an update of the root filesystem. To bring WiFi up:
+#
+#   mkdir -p /data/wpa_supplicant
+#   printf 'ctrl_interface=/run/wpa_supplicant\nupdate_config=1\ncountry=00\n\n' \
+#       > /data/wpa_supplicant/wpa_supplicant-nl80211-wlan0.conf
+#   wpa_passphrase "my-ssid" "my-psk" >> \
+#       /data/wpa_supplicant/wpa_supplicant-nl80211-wlan0.conf
+#   chmod 600 /data/wpa_supplicant/wpa_supplicant-nl80211-wlan0.conf
+#   systemctl start wpa_supplicant-nl80211@wlan0
+EOFWPA3
+        chmod 0600 ${IMAGE_ROOTFS}${sysconfdir}/wpa_supplicant/wpa_supplicant-nl80211-wlan0.conf
     else
         cat > ${IMAGE_ROOTFS}${sysconfdir}/wpa_supplicant/wpa_supplicant-nl80211-wlan0.conf <<'EOFWPA2'
 ctrl_interface=/run/wpa_supplicant

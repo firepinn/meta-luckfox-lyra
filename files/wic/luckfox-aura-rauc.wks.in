@@ -1,0 +1,26 @@
+# Luckfox Aura (RV1126B) eMMC layout with RAUC A/B root filesystem slots.
+#
+#   0-32 KiB  : GPT
+#   32 KiB    : idblock.img (DDR init + U-Boot SPL), read by the BootROM
+#   p1 2 MiB  : "uboot"    uboot.img, the FIT SPL loads (U-Boot, TF-A, OP-TEE)
+#   p2 6 MiB  : "env"      U-Boot environment + redundant copy, 128 KiB each
+#                          (the RAUC boot counters); zeroed, so U-Boot starts
+#                          from its built-in environment
+#   p3 8 MiB  : "bootscr"  vfat, boot.scr only (aura-rauc-boot, the
+#                          bootchooser); U-Boot runs it from partition 3
+#   p4        : "rootfs_a" ext4 2 GiB, slot A; kernel FIT in /boot/boot.img
+#   p5        : "rootfs_b" 2 GiB, slot B, empty until the first update
+#   p6        : "data"     ext4, settings, keys, RAUC state and the journal;
+#                          grown to the medium on first boot (luckfox-growfs)
+#
+# The partition numbers are fixed: U-Boot, boot.scr, fw_env.config and RAUC's
+# system.conf all name them.
+
+bootloader --ptable gpt
+part --source rawcopy --sourceparams="file=idblock.img" --align 32 --no-table
+part --source rawcopy --sourceparams="file=uboot.img" --part-name uboot --offset 2M --size 4M
+part --source empty --sourceparams="fill" --part-name env --offset 6M --fixed-size 1M
+part --source bootimg_partition --fstype=vfat --part-name bootscr --label bootscr --offset 8M --fixed-size 8M
+part / --source rootfs --fstype=ext4 --part-name rootfs_a --label root --uuid ${LUCKFOX_ROOT_PARTUUID} --align 4096 --fixed-size 2048M
+part --source empty --sourceparams="size=1M" --part-name rootfs_b --uuid ${LUCKFOX_ROOT_B_PARTUUID} --align 4096 --fixed-size 2048M
+part --fstype=ext4 --part-name data --label data --align 4096 --size 128M

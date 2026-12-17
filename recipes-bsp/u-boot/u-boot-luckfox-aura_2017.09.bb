@@ -15,6 +15,8 @@
 #   loader.bin  -- maskrom download loader for rkdeveloptool/upgrade_tool
 # Patch 0004 strips make.sh down to that packing; 0003 makes a failed boot
 # end in rockusb, so the board can be reflashed without the BOOT button.
+# 0005 runs an A/B boot script (boot.scr on partition 3) before boot_fit and,
+# with rauc-env.cfg, keeps a redundant environment on the eMMC for RAUC.
 
 require recipes-bsp/u-boot/u-boot.inc
 require recipes-bsp/u-boot/u-boot-common.inc
@@ -35,6 +37,8 @@ SRC_URI = " \
     file://aura/0002-Revert-Makefile-enable-Werror-option.patch \
     file://aura/0003-rv1126b-fall-back-to-rockusb-when-no-kernel-boots.patch \
     file://aura/0004-make.sh-only-pack-images-for-an-out-of-tree-build-sy.patch \
+    file://aura/0005-rv1126b-run-an-A-B-boot-script-and-keep-a-redundant-env.patch \
+    file://aura/rauc-env.cfg \
 "
 SRCREV = "148e45c531d1c923ac3dda50c5d608beadab5b85"
 # The rkbin commit the Luckfox Aura SDK (202611) pins.
@@ -66,6 +70,11 @@ do_configure:prepend() {
 
 do_compile:append() {
     cd ${B}
+    # merge_config drops an unknown or overridden symbol without an error;
+    # the bootchooser cannot work without these.
+    for line in $(grep -E '^CONFIG_[A-Z0-9_]+=' ${UNPACKDIR}/aura/rauc-env.cfg); do
+        grep -qx "$line" ${B}/.config || bbfatal "rauc-env.cfg: $line did not reach .config"
+    done
     for d in make.sh scripts configs arch/arm/mach-rockchip; do
         cp -rT ${S}/$d $d
     done
