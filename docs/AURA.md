@@ -14,17 +14,30 @@ branched from:
 | Loader, TF-A, OP-TEE | [rockchip-linux/rkbin](https://github.com/rockchip-linux/rkbin) |
 | Hardware video encoder | [rockchip-linux/mpp](https://github.com/rockchip-linux/mpp) 1.1.0 |
 
-## Two parts come from the Luckfox SDK
+## One part comes from the Luckfox SDK
 
-The camera's 3A engine and the Wi-Fi driver are only published inside the
-Luckfox Aura SDK, so this layer holds just the build logic for them. Make a
-tarball of each from the SDK and point `local.conf` at it; without them the
-image builds and boots, but without camera tuning or Wi-Fi.
+The camera's 3A engine is only published inside the Luckfox Aura SDK, so this
+layer holds just the build logic for it. Make a tarball from the SDK and point
+`local.conf` at it; without it the image builds and boots, but without camera
+tuning.
 
 | local.conf variable | Recipe | Make the tarball with |
 |---|---|---|
 | `LUCKFOX_RKAIQ_TARBALL` | `camera-engine-rkaiq` (rkaiq 3A library and `rkaiq_3A_server`) | `git --git-dir=<sdk>/.repo/projects/media/isp/camera_engine_rkaiq.git archive --prefix=camera_engine_rkaiq/ refs/remotes/m/luckfox-release \| gzip -n > camera_engine_rkaiq-<rev>.tar.gz` |
-| `LUCKFOX_VS6621_TARBALL` | `vs6621-wifi` (Seekwave SWT6621S driver and firmware) | in the SDK's `sysdrv/drv_ko/wifi` project: `git archive --prefix=vs6621/ <rev>:vs6621 \| gzip -n > vs6621.tar.gz` |
+
+## Wi-Fi driver
+
+`vs6621-wifi` builds the Seekwave driver and installs the firmware from
+KickPi's RK356x Linux SDK (driver `2.0.260303.eb237de`, firmware
+`rev40549-rev40826`, built 2026-03-07), fetched from a pristine copy on
+GitHub ([sormy/swt6621s](https://github.com/sormy/swt6621s), branch
+`kickpi-rk356x-linux-2026092909`). The driver and firmware in the Luckfox
+Aura SDK (firmware `rev35676-rev35713`, 2025-04-18) stop receiving after
+10-15 minutes idle: the chip goes into power save and no longer picks up the
+frames the access point buffers for it, while it still transmits. Seen
+against a Qualcomm ath11k access point on 5 GHz (802.11ax, DTIM 2); turning
+off the TWT request in the driver did not help. With the KickPi release the
+same setup ran 36 minutes idle without a stall, with round trips of 4-6 ms instead of 70-80 ms.
 
 ## Boot chain
 
@@ -71,7 +84,7 @@ runs at 1500000 baud.
 |---|---|
 | eMMC boot | Works |
 | Network over the OTG cable | Works |
-| Wi-Fi (VS6621S80 on SDIO) | Works, with the SDK driver above |
+| Wi-Fi (VS6621S80 on SDIO) | Works, with KickPi's driver 2.0.260303 and firmware rev40549-40826 (see below) |
 | Camera: OV5647 module on CSI0 through the ISP | Works, see below |
 | Hardware H.264/H.265 encoder | Works: 1296x972 H.264 at about 125 fps |
 | UART4 on header pins 8 (TX) and 10 (RX) | Enabled as `/dev/ttyS4` |
