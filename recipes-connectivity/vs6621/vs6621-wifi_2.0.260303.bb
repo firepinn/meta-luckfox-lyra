@@ -50,8 +50,10 @@ do_install() {
         ${S}/drivers/swt6621s_wifi/swt6621s_wifi.ko \
         ${D}${nonarch_base_libdir}/modules/${KERNEL_VERSION}/extra/
 
-    # The driver requests these by bare name. As the SDK's insmod_wifi.sh
-    # does, the stand-alone (no shared antenna) NV file is the default.
+    # The driver requests these by bare name. The NV file is the shared-antenna
+    # one, unlike the SDK's insmod_wifi.sh: with the stand-alone file Bluetooth
+    # listens on the module's pin 5 (socket ANT1) and hears nothing, on either
+    # firmware and with either antenna; shared, it hears through ANT2.
     install -d ${D}${nonarch_base_libdir}/firmware
     install -m 0644 ${S}/firmware/SDIO-Firmware/SWT6621S_DRAM_SDIO.bin \
         ${S}/firmware/SDIO-Firmware/SWT6621S_IRAM_SDIO.bin \
@@ -63,7 +65,7 @@ do_install() {
     install -m 0644 ${S}/firmware/SDIO-Firmware/RF_BIN/SWT6621S_SEEKWAVE_R00001.bin \
         ${S}/firmware/SDIO-Firmware/RF_BIN/SWT6621S_SEEKWAVE_R00001.ini \
         ${D}${nonarch_base_libdir}/firmware/
-    install -m 0644 ${S}/firmware/SDIO-Firmware/NV_BIN/SWT6621S_NV_SDIO_ALONE.bin \
+    install -m 0644 ${S}/firmware/SDIO-Firmware/NV_BIN/SWT6621S_NV_SDIO_SHARE.bin \
         ${D}${nonarch_base_libdir}/firmware/SWT6621S_NV_SDIO.bin
 }
 
