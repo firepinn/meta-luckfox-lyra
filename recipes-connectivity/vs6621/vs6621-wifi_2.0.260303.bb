@@ -10,7 +10,8 @@ LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/GPL-2.0-only;md5=801f80980d171d
 
 # A pristine copy of the driver and firmware from KickPi's SDK tarball
 # rk356x-linux-2026092909; its README names the source and how to check it.
-SRC_URI = "git://github.com/sormy/swt6621s.git;protocol=https;branch=kickpi-rk356x-linux-2026092909"
+SRC_URI = "git://github.com/sormy/swt6621s.git;protocol=https;branch=kickpi-rk356x-linux-2026092909 \
+    file://0001-swt6621s_wifi-sta-he-parameter.patch"
 SRCREV = "baed8df8972ca06e21c376a521e18c069e774cd1"
 S = "${UNPACKDIR}/${BB_GIT_DEFAULT_DESTSUFFIX}/external/rkwifibt/drivers/ea6x21qx"
 

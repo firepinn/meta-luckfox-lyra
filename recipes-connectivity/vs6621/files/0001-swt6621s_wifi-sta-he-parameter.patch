@@ -1,0 +1,39 @@
+From: firepinn <4785534+firepinn@users.noreply.github.com>
+Subject: [PATCH] swt6621s_wifi: module parameter to switch 802.11ax off as a station
+
+Access points that send uplink trigger frames with a long MU EDCA timer
+(OpenWrt/ath11k: 2.09 s) make this firmware stop sending for that time,
+often several times in a row.
+
+Upstream-Status: Pending
+Signed-off-by: firepinn <4785534+firepinn@users.noreply.github.com>
+---
+--- a/drivers/swt6621s_wifi/skw_cfg80211.c	2026-12-23 10:25:01.226021965 +0100
++++ b/drivers/swt6621s_wifi/skw_cfg80211.c	2026-12-23 10:34:24.161991871 +0100
+@@ -2654,6 +2654,16 @@
+ 				 ies->len, &ext_eid, 1, 2);
+ }
+ 
++/*
++ * After an uplink trigger frame a station has to use the access point's MU
++ * EDCA parameters for the MU EDCA time, which can be up to 2.09 s. That only
++ * lowers its priority, but this firmware (rev40549-40826) stops sending for
++ * that whole time. Without 802.11ax it gets no trigger frames.
++ */
++static bool sta_he = true;
++module_param(sta_he, bool, 0644);
++MODULE_PARM_DESC(sta_he, "use 802.11ax (Wi-Fi 6) as a station, from the next connection on (default: Y)");
++
+ static void skw_parse_center_chn(struct cfg80211_bss *bss, int *he_enable,
+ 				 struct skw_center_chn *cc)
+ {
+@@ -2779,6 +2789,9 @@
+ 		}
+ 	}
+ 
++	if (!sta_he)
++		*he_enable = 0;
++
+ 	cc->band = to_skw_band(bss->channel->band);
+ 	skw_dbg("cc->bw:%d cc->band:%d\n", cc->bw, cc->band);
+ 
